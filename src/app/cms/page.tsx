@@ -1,9 +1,23 @@
 'use client';
 
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { collection, getDocs, query, orderBy, addDoc, deleteDoc, doc, updateDoc, writeBatch, where, getDoc, setDoc } from 'firebase/firestore';
+import {
+  collection,
+  getDocs,
+  query,
+  orderBy,
+  addDoc,
+  deleteDoc,
+  doc,
+  updateDoc,
+  writeBatch,
+  where,
+  getDoc,
+  setDoc,
+} from 'firebase/firestore';
 import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
-import { db, storage } from '@/lib/firebase';
+import { signInWithEmailAndPassword, onAuthStateChanged, signOut } from 'firebase/auth';
+import { db, storage, auth } from '@/lib/firebase';
 import Image from 'next/image';
 
 // -------------------------
@@ -45,9 +59,19 @@ type TabType = 'news' | 'events' | 'about' | 'members';
 
 export default function CMSDashboard() {
   // -------------------------
-  // 狀態管理 (State)
+  // 認證狀態 (Firebase Auth)
   // -------------------------
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [adminEmail, setAdminEmail] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+  // -------------------------
+  // CMS 狀態管理 (State)
+  // -------------------------
   const [activeTab, setActiveTab] = useState<TabType>('news');
   const [dataList, setDataList] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -76,8 +100,22 @@ export default function CMSDashboard() {
   const [messageData, setMessageData] = useState({ subject: '', content: '' });
 
   // -------------------------
-  // 生命週期與通用功能
+  // 監聽 Firebase Auth 登入狀態
   // -------------------------
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, user => {
+      if (user) {
+        setIsAuthenticated(true);
+        setAdminEmail(user.email || '');
+      } else {
+        setIsAuthenticated(false);
+        setAdminEmail('');
+      }
+      setAuthChecking(false);
+    });
+    return () => unsubscribe();
+  }, []);
+
   useEffect(() => {
     if (isAuthenticated) {
       if (activeTab === 'news' || activeTab === 'events') fetchData();
@@ -86,12 +124,37 @@ export default function CMSDashboard() {
     }
   }, [isAuthenticated, activeTab]);
 
-  const handleLogin = (e: React.FormEvent) => {
+  // 登入處理
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    // ⚠️ 資安提醒：正式環境請替換為 Firebase Auth signInWithEmailAndPassword
-    setIsAuthenticated(true);
+    setLoginError('');
+    setIsLoggingIn(true);
+    try {
+      await signInWithEmailAndPassword(auth, emailInput.trim(), passwordInput);
+      setPasswordInput('');
+    } catch (error: any) {
+      console.error('Login error:', error);
+      setLoginError('帳號或密碼錯誤，請重新確認。');
+    } finally {
+      setIsLoggingIn(false);
+    }
   };
 
+  // 登出處理
+  const handleLogout = async () => {
+    if (!window.confirm('確定要登出後台管理系統嗎？')) return;
+    try {
+      await signOut(auth);
+      setDataList([]);
+      setIsEditing(false);
+    } catch (error) {
+      console.error('Logout error:', error);
+    }
+  };
+
+  // -------------------------
+  // 資料讀取 (Firestore)
+  // -------------------------
   const fetchData = async () => {
     setIsLoading(true);
     try {
@@ -184,6 +247,9 @@ export default function CMSDashboard() {
     }
   };
 
+  // -------------------------
+  // 內容 CRUD 功能
+  // -------------------------
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
@@ -235,7 +301,7 @@ export default function CMSDashboard() {
       }
     } catch (error) {
       console.error('Save error: ', error);
-      alert('儲存失敗，請檢查 Firestore 安全規則。');
+      alert('儲存失敗，請檢查 Firestore 安全規則與登入狀態。');
     } finally {
       setIsLoading(false);
     }
@@ -293,7 +359,7 @@ export default function CMSDashboard() {
       alert('目前過濾條件中沒有「已批准」的會員可發送訊息。');
       return;
     }
-    alert(`系統提示：成功模擬發送通知至 ${recipients.length} 位會員！\n\n(註：此為前端 UI 模擬。實際寄信需串接 Firebase API。)`);
+    alert(`系統提示：成功模擬發送通知至 ${recipients.length} 位會員！\n\n(註：此為前端 UI 模擬。實際寄信需串接 Firebase Cloud Functions。)`);
     setIsMessageModalOpen(false);
     setMessageData({ subject: '', content: '' });
   };
@@ -445,7 +511,18 @@ export default function CMSDashboard() {
   };
 
   // -------------------------
-  // 視圖 A: 登入
+  // 視圖 0: 驗證登入狀態中
+  // -------------------------
+  if (authChecking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-100 text-slate-500 font-medium">
+        驗證登入狀態中...
+      </div>
+    );
+  }
+
+  // -------------------------
+  // 視圖 A: 登入 (Firebase Auth)
   // -------------------------
   if (!isAuthenticated) {
     return (
@@ -456,14 +533,33 @@ export default function CMSDashboard() {
           <form onSubmit={handleLogin} className="space-y-4 text-left mt-8">
             <div>
               <label className="block text-sm font-medium text-slate-700">Email</label>
-              <input type="email" required defaultValue="admin@tkp-dbpp.org.hk" className="mt-1 block w-full rounded-md border-slate-300 bg-white text-slate-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2 outline-none" />
+              <input
+                type="email"
+                required
+                value={emailInput}
+                onChange={e => setEmailInput(e.target.value)}
+                placeholder="請輸入管理員 Email"
+                className="mt-1 block w-full rounded-md border-slate-300 bg-white text-slate-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2 outline-none"
+              />
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700">Password</label>
-              <input type="password" required defaultValue="password123" className="mt-1 block w-full rounded-md border-slate-300 bg-white text-slate-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2 outline-none" />
+              <input
+                type="password"
+                required
+                value={passwordInput}
+                onChange={e => setPasswordInput(e.target.value)}
+                placeholder="請輸入密碼"
+                className="mt-1 block w-full rounded-md border-slate-300 bg-white text-slate-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2 outline-none"
+              />
             </div>
-            <button type="submit" className="w-full bg-blue-900 text-white font-bold py-2.5 px-4 rounded-md hover:bg-blue-800 transition-colors mt-4">
-              登入 (Login)
+            {loginError && <p className="text-sm text-red-600 font-medium">{loginError}</p>}
+            <button
+              type="submit"
+              disabled={isLoggingIn}
+              className="w-full bg-blue-900 text-white font-bold py-2.5 px-4 rounded-md hover:bg-blue-800 transition-colors mt-4 disabled:opacity-50"
+            >
+              {isLoggingIn ? '驗證中...' : '登入 (Login)'}
             </button>
           </form>
         </div>
@@ -506,6 +602,14 @@ export default function CMSDashboard() {
           <button onClick={() => { setActiveTab('about'); setIsSidebarOpen(false); }} className={`w-full text-left px-4 py-3 rounded-lg font-semibold ${activeTab === 'about' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:bg-slate-800'}`}>單頁：關於我們</button>
           <button onClick={() => { setActiveTab('members'); setIsEditing(false); setIsSidebarOpen(false); }} className={`w-full text-left px-4 py-3 rounded-lg font-semibold ${activeTab === 'members' ? 'bg-amber-600 text-white' : 'text-slate-400 hover:bg-slate-800'}`}>會員申請審批</button>
         </nav>
+
+        {/* 側邊欄底部：顯示目前登入帳號與登出按鈕 */}
+        <div className="p-4 border-t border-slate-800">
+          {adminEmail && <p className="text-xs text-slate-400 truncate mb-3 px-2" title={adminEmail}>{adminEmail}</p>}
+          <button onClick={handleLogout} className="w-full text-left px-4 py-2.5 rounded-lg font-semibold text-red-400 hover:bg-slate-800 hover:text-red-300 transition-colors text-sm">
+            登出系統 (Logout)
+          </button>
+        </div>
       </aside>
 
       {/* 主內容區 */}
