@@ -16,7 +16,7 @@ async function fetchLatestNews() {
   return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as any[];
 }
 
-// 🌟 獲取「關於我們」資料 (對接 CMS 結構化數據)
+// 獲取「關於我們」資料 (對接 CMS 結構化數據)
 async function fetchAboutData() {
   try {
     const docSnap = await getDoc(doc(db, 'pages', 'about'));
@@ -28,31 +28,26 @@ async function fetchAboutData() {
   }
 }
 
-function MaintenanceView() {
-  return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 text-slate-800 px-4 text-center">
-      <div className="relative w-24 h-28 mb-6">
-        <Image src="/logo.png" alt="鄧鏡波學校 Logo" fill className="object-contain" priority />
-      </div>
-      <h1 className="text-3xl font-extrabold text-blue-900 mb-4 tracking-tight">鄧鏡波學校鮑思高同學會</h1>
-      <p className="text-lg text-slate-500 max-w-md mx-auto mb-8">全新校友會網站正在進行升級與測試。<br />敬請期待，我們即將以全新面貌與各位校友見面。</p>
-      <div className="h-1 w-24 bg-blue-600 rounded-full mx-auto animate-pulse"></div>
-    </div>
-  );
-}
+export default async function HomePage() {
+  // 並行讀取 Firestore，減少 Serverless 冷啟動與等待時間
+  const [latestNews, aboutData] = await Promise.all([
+    fetchLatestNews(),
+    fetchAboutData(),
+  ]);
 
-function MainHomePage({ latestNews, aboutData }: { latestNews: any[], aboutData: any }) {
-  
-  // ==========================================
-  // 🧠 直接讀取結構化數據，並設定 Fallback 預設值
-  // ==========================================
+  // 讀取結構化數據，並設定正式版 Fallback 預設值
   const introText = aboutData?.intro || '「教育是一件內心的事情。」 作為慈幼會創辦人聖若望·鮑思高（St. John Bosco）畢生致力於青少年的教育與關懷。他提倡的「預防教育法」——以理智、宗教、仁愛為核心，深深影響了鄧鏡波學校的辦學理念。\n\n本會冠以「鮑思高」之名，旨在提醒所有畢業校友，無論身處社會何方，皆應秉持母校教誨，關愛弱勢，熱心服務。';
   
   const committeeList = aboutData?.committee && aboutData.committee.length > 0 
     ? aboutData.committee 
     : [
-        { role: '會長', name: '李小明' }, { role: '副會長', name: '張大志' },
-        { role: '秘書長', name: '陳建國' }, { role: '司庫', name: '黃家輝' }
+        { role: '指導神師', name: '朱錫恩修士' },
+        { role: '會長', name: '林智勇' },
+        { role: '財政', name: '張裕湧' },
+        { role: '秘書', name: '朱博恒' },
+        { role: '幹事會成員', name: '吳家俊' },
+        { role: '幹事會成員', name: '歐陽子榮' },
+        { role: '幹事會成員', name: '曾梓竣' },
       ];
 
   return (
@@ -77,7 +72,7 @@ function MainHomePage({ latestNews, aboutData }: { latestNews: any[], aboutData:
         </div>
       </section>
 
-      {/* 🌟 關於母校與鮑思高精神 (結構化數據渲染) */}
+      {/* 關於母校與鮑思高精神 (結構化數據渲染) */}
       <section id="about" className="py-16 md:py-24 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-start">
@@ -96,7 +91,7 @@ function MainHomePage({ latestNews, aboutData }: { latestNews: any[], aboutData:
               </div>
             </div>
             
-            {/* 右側：幹事會列表 (直接使用陣列 mapping) */}
+            {/* 右側：幹事會列表 */}
             <div className="bg-slate-50 p-6 md:p-8 rounded-2xl border border-slate-200 shadow-sm">
               <h4 className="text-xl md:text-2xl font-bold text-slate-800 mb-6">本屆幹事會 (Committee)</h4>
               <ul className="space-y-4 text-sm md:text-base text-slate-700">
@@ -195,22 +190,13 @@ function MainHomePage({ latestNews, aboutData }: { latestNews: any[], aboutData:
       <section id="membership" className="py-16 md:py-20 bg-blue-600 text-center">
         <div className="max-w-4xl mx-auto px-4">
           <h3 className="text-2xl md:text-3xl font-extrabold text-white mb-6">歡迎加入鄧鏡波學校鮑思高同學會</h3>
-          <a href="/membership" className="inline-block px-6 md:px-8 py-3 md:py-4 bg-white text-blue-900 font-bold rounded-full hover:bg-blue-50 shadow-lg text-sm md:text-base">了解更多</a>
+          <Link href="/membership" className="inline-block px-6 md:px-8 py-3 md:py-4 bg-white text-blue-900 font-bold rounded-full hover:bg-blue-50 shadow-lg text-sm md:text-base">
+            了解更多
+          </Link>
         </div>
       </section>
 
       <Footer />
     </div>
   );
-}
-
-interface PageProps { searchParams: Promise<{ preview?: string }>; }
-export default async function HomePage({ searchParams }: PageProps) {
-  const resolvedParams = await searchParams;
-  if (resolvedParams.preview === 'tkp2026') {
-    const latestNews = await fetchLatestNews();
-    const aboutData = await fetchAboutData(); // 同步獲取 CMS 資料
-    return <MainHomePage latestNews={latestNews} aboutData={aboutData} />;
-  }
-  return <MaintenanceView />;
 }
