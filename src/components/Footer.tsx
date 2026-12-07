@@ -8,8 +8,18 @@ export default function Footer() {
           <p>&copy; {new Date().getFullYear()} 鄧鏡波學校鮑思高同學會. All rights reserved.</p>
         </div>
         <div className="flex space-x-6 relative">
-          <a href="#" className="hover:text-white transition-colors">Facebook</a>
-          <a href="#" className="hover:text-white transition-colors">聯絡我們</a>
+          <a 
+            href="https://www.facebook.com/tkpdbpp.hk/?locale=zh_HK" 
+            target="_blank" 
+            rel="noopener noreferrer" 
+            className="hover:text-white transition-colors"
+          >
+            Facebook
+          </a>
+
+          <Link href="/membership" className="hover:text-white transition-colors">
+            聯絡我們
+          </Link>
           
           {/* 隱藏的 CMS 入口：滑鼠懸停於右下角才會顯示 */}
           <Link 
